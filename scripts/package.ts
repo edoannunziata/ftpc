@@ -198,7 +198,6 @@ for (const target of targets) {
     "bun",
     "build",
     "--compile",
-    "--external=cpu-features",
     `--target=${buildTargetArg(target)}`,
     "src/index.ts",
     "--outfile",
