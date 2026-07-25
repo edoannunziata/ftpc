@@ -77,8 +77,8 @@ jobs:
             package_version="$(node -p "require('./$package_dir/package.json').version")"
 
             if [ "$(npm view "$package_name@$package_version" version 2>/dev/null || true)" = "$package_version" ]; then
-              echo "$package_name@$package_version is already published"
-              return
+              echo "::error::$package_name@$package_version is already published; refusing to trust a pre-existing npm package"
+              exit 1
             fi
 
             npm publish "$package_dir" --access public --provenance
