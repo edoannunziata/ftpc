@@ -75,6 +75,11 @@ bun run build:exe
 ./dist/ftpc --help
 ```
 
+The local, release, and npm builds share the compiler settings in `build.ts`.
+Each executable embeds Bun bytecode and loads remote storage clients on demand.
+Run `./dist/ftpc` to try the local build directly. The globally installed
+`ftpc` command still uses the installed version.
+
 Create release packages locally:
 
 ```bash

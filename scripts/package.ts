@@ -6,9 +6,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { buildExecutable } from "../build.ts";
 
 interface ReleaseTarget {
-  target: string;
+  target: Bun.Build.CompileTarget;
   platform: "linux" | "darwin" | "windows";
   arch: "x64" | "arm64";
   executableName: "ftpc" | "ftpc.exe";
@@ -173,10 +174,6 @@ async function sha256(path: string): Promise<string> {
     .join("");
 }
 
-function buildTargetArg(target: ReleaseTarget): string {
-  return target.target === currentTarget().target ? "bun" : target.target;
-}
-
 const { outdir, targets } = parseArgs(process.argv.slice(2));
 const outputDir = resolve(outdir);
 const workDir = join(outputDir, ".work");
@@ -192,17 +189,10 @@ for (const target of targets) {
   const binaryPath = join(packageRoot, target.executableName);
   const archivePath = join(outputDir, `${packageName}.tar.gz`);
 
-  mkdirSync(packageRoot, { recursive: true });
-
-  spawnOrThrow([
-    "bun",
-    "build",
-    "--compile",
-    `--target=${buildTargetArg(target)}`,
-    "src/index.ts",
-    "--outfile",
+  await buildExecutable(
     binaryPath,
-  ]);
+    target.target === currentTarget().target ? undefined : target.target,
+  );
 
   chmodSync(binaryPath, 0o755);
   copyFileSync("LICENSE", join(packageRoot, "LICENSE"));

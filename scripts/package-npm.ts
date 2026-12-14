@@ -6,6 +6,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { buildExecutable } from "../build.ts";
 
 interface ProjectPackage {
   name: string;
@@ -17,19 +18,9 @@ interface ProjectPackage {
   bugs: { url: string };
 }
 
-type NativeBuildTarget =
-  | "bun-darwin-arm64"
-  | "bun-darwin-x64"
-  | "bun-linux-arm64"
-  | "bun-linux-arm64-musl"
-  | "bun-linux-x64-baseline"
-  | "bun-linux-x64-musl"
-  | "bun-windows-arm64"
-  | "bun-windows-x64-baseline";
-
 interface NativeTarget {
   packageName: string;
-  target: NativeBuildTarget;
+  target: Bun.Build.CompileTarget;
   os: "darwin" | "linux" | "win32";
   cpu: "arm64" | "x64";
   libc?: "glibc" | "musl";
@@ -129,17 +120,7 @@ for (const target of nativeTargets) {
   const packageDir = join(outputDir, target.packageName);
   const binDir = join(packageDir, "bin");
   const executablePath = join(binDir, target.executableName);
-  mkdirSync(binDir, { recursive: true });
-
-  run([
-    "bun",
-    "build",
-    "--compile",
-    `--target=${target.target}`,
-    "src/index.ts",
-    "--outfile",
-    executablePath,
-  ]);
+  await buildExecutable(executablePath, target.target);
   chmodSync(executablePath, 0o755);
 
   writeJson(join(packageDir, "package.json"), {

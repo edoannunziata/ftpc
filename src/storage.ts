@@ -6,17 +6,11 @@ import {
   ValidationError,
 } from "./errors.ts";
 import { LocalClient } from "./clients/local.ts";
-import { S3Client, type S3Backend } from "./clients/s3.ts";
-import { FtpClient, type FtpBackend } from "./clients/ftp.ts";
-import { SftpClient, type SftpBackend } from "./clients/sftp.ts";
-import {
-  AzureBlobClient,
-  type AzureBlobBackend,
-} from "./clients/azure_blob.ts";
-import {
-  AzureDataLakeClient,
-  type AzureDataLakeBackend,
-} from "./clients/azure_datalake.ts";
+import type { S3Backend } from "./clients/s3.ts";
+import type { FtpBackend } from "./clients/ftp.ts";
+import type { SftpBackend } from "./clients/sftp.ts";
+import type { AzureBlobBackend } from "./clients/azure_blob.ts";
+import type { AzureDataLakeBackend } from "./clients/azure_datalake.ts";
 import type {
   FileDescriptor,
   StorageClient,
@@ -160,10 +154,6 @@ function resolveLocalPath(basePath: string, path: string): string {
   );
 }
 
-function s3BasePathFromUrl(parsed: ParsedStorageUrl): string {
-  return parsed.path === "" ? "/" : parsed.path;
-}
-
 function accountUrlFromParsed(parsed: ParsedStorageUrl): string {
   return `https://${parsed.host}${parsed.port === undefined ? "" : `:${parsed.port}`}`;
 }
@@ -227,42 +217,26 @@ function createS3SessionFromRemote(
   remote: Extract<RemoteConfig, { type: "s3" }>,
   backend?: S3Backend,
 ): StorageSession {
-  if (remote.url?.startsWith("s3://")) {
-    const parsed = parseStorageUrl(remote.url);
-    return new StorageSession(
-      new S3Client({
-        bucketName: parsed.host,
-        name: remote.name,
-        regionName: remote.regionName,
-        endpointUrl: remote.endpointUrl,
-        awsAccessKeyId: remote.awsAccessKeyId,
-        awsSecretAccessKey: remote.awsSecretAccessKey,
-        proxy: remote.proxy,
-        backend,
-      }),
-      s3BasePathFromUrl(parsed),
-    );
-  }
-
-  if (remote.bucketName === undefined) {
+  const parsed = remote.url?.startsWith("s3://")
+    ? parseStorageUrl(remote.url)
+    : undefined;
+  const bucketName = parsed?.host ?? remote.bucketName;
+  if (bucketName === undefined) {
     throw new UnsupportedFeatureError(
       `S3 remote '${remote.name}' is missing a bucket name`,
     );
   }
 
-  return new StorageSession(
-    new S3Client({
-      bucketName: remote.bucketName,
-      name: remote.name,
-      regionName: remote.regionName,
-      endpointUrl: remote.endpointUrl,
-      awsAccessKeyId: remote.awsAccessKeyId,
-      awsSecretAccessKey: remote.awsSecretAccessKey,
-      proxy: remote.proxy,
-      backend,
-    }),
-    "/",
-  );
+  return Storage.s3(bucketName, {
+    name: remote.name,
+    regionName: remote.regionName,
+    endpointUrl: remote.endpointUrl,
+    awsAccessKeyId: remote.awsAccessKeyId,
+    awsSecretAccessKey: remote.awsSecretAccessKey,
+    proxy: remote.proxy,
+    basePath: parsed?.path || "/",
+    backend,
+  });
 }
 
 function createFtpSessionFromRemote(
@@ -273,26 +247,23 @@ function createFtpSessionFromRemote(
   const parsed = parseStorageUrl(
     remote.url.includes("://") ? remote.url : `ftp://${remote.url}`,
   );
-  return new StorageSession(
-    new FtpClient({
-      host: parsed.host || remote.url,
-      port: remote.portExplicit ? remote.port : (parsed.port ?? remote.port),
-      username: remote.usernameExplicit
-        ? remote.username
-        : (parsed.username ?? remote.username),
-      password: remote.passwordExplicit
-        ? remote.password
-        : (parsed.password ?? remote.password),
-      tls: remote.tlsExplicit
-        ? remote.tls
-        : parsed.protocol === "ftps" || remote.tls,
-      proxy: remote.proxy,
-      proxyConnector,
-      name: remote.name,
-      backend,
-    }),
-    parsed.path === "" ? "/" : parsed.path,
-  );
+  return Storage.ftp(parsed.host || remote.url, {
+    port: remote.portExplicit ? remote.port : (parsed.port ?? remote.port),
+    username: remote.usernameExplicit
+      ? remote.username
+      : (parsed.username ?? remote.username),
+    password: remote.passwordExplicit
+      ? remote.password
+      : (parsed.password ?? remote.password),
+    tls: remote.tlsExplicit
+      ? remote.tls
+      : parsed.protocol === "ftps" || remote.tls,
+    proxy: remote.proxy,
+    proxyConnector,
+    name: remote.name,
+    basePath: parsed.path || "/",
+    backend,
+  });
 }
 
 function createSftpSessionFromRemote(
@@ -304,39 +275,36 @@ function createSftpSessionFromRemote(
   const parsed = parseStorageUrl(
     remote.url.includes("://") ? remote.url : `sftp://${remote.url}`,
   );
-  return new StorageSession(
-    new SftpClient({
-      host: parsed.host || remote.url,
-      port: remote.portExplicit ? remote.port : (parsed.port ?? remote.port),
-      username: remote.username ?? parsed.username,
-      password: remote.password ?? parsed.password,
-      keyFilename: remote.keyFilename,
-      knownHostsPath: remote.knownHostsPath ?? knownHostsPath,
-      hostKeySha256: remote.hostKeySha256,
-      proxy: remote.proxy,
-      proxyConnector,
-      name: remote.name,
-      backend,
-    }),
-    parsed.path === "" ? "/" : parsed.path,
-  );
+  return Storage.sftp(parsed.host || remote.url, {
+    port: remote.portExplicit ? remote.port : (parsed.port ?? remote.port),
+    username: remote.username ?? parsed.username,
+    password: remote.password ?? parsed.password,
+    keyFilename: remote.keyFilename,
+    knownHostsPath: remote.knownHostsPath ?? knownHostsPath,
+    hostKeySha256: remote.hostKeySha256,
+    proxy: remote.proxy,
+    proxyConnector,
+    name: remote.name,
+    basePath: parsed.path || "/",
+    backend,
+  });
 }
 
 function createAzureDataLakeSessionFromRemote(
   remote: Extract<RemoteConfig, { type: "azure" }>,
   backend?: AzureDataLakeBackend,
 ): StorageSession {
-  return new StorageSession(
-    new AzureDataLakeClient({
-      accountUrl: configuredAccountUrl(remote.url, "azure", remote.filesystem),
-      filesystemName: remote.filesystem,
+  return Storage.azure(
+    configuredAccountUrl(remote.url, "azure", remote.filesystem),
+    remote.filesystem,
+    {
       connectionString: remote.connectionString,
       accountKey: remote.accountKey,
       proxy: remote.proxy,
       name: remote.name,
+      basePath: configuredBasePathFromAccountUrl(remote.url, remote.filesystem),
       backend,
-    }),
-    configuredBasePathFromAccountUrl(remote.url, remote.filesystem),
+    },
   );
 }
 
@@ -344,17 +312,17 @@ function createAzureBlobSessionFromRemote(
   remote: Extract<RemoteConfig, { type: "blob" }>,
   backend?: AzureBlobBackend,
 ): StorageSession {
-  return new StorageSession(
-    new AzureBlobClient({
-      accountUrl: configuredAccountUrl(remote.url, "blob", remote.container),
-      containerName: remote.container,
+  return Storage.azureBlob(
+    configuredAccountUrl(remote.url, "blob", remote.container),
+    remote.container,
+    {
       connectionString: remote.connectionString,
       accountKey: remote.accountKey,
       proxy: remote.proxy,
       name: remote.name,
+      basePath: configuredBasePathFromAccountUrl(remote.url, remote.container),
       backend,
-    }),
-    configuredBasePathFromAccountUrl(remote.url, remote.container),
+    },
   );
 }
 
@@ -364,7 +332,7 @@ function createFromRemote(
 ): StorageSession {
   switch (remote.type) {
     case "local":
-      return new StorageSession(new LocalClient(), "/");
+      return Storage.local();
     case "ftp":
       return createFtpSessionFromRemote(
         remote,
@@ -398,67 +366,50 @@ function createFromUrl(
   switch (parsed.protocol) {
     case "":
     case "file":
-      return new StorageSession(new LocalClient(), parsed.path || "/");
+      return Storage.local(parsed.path || "/");
     case "s3":
-      return new StorageSession(
-        new S3Client({
-          bucketName: parsed.host,
-          backend: options.s3Backend,
-        }),
-        s3BasePathFromUrl(parsed),
-      );
+      return Storage.s3(parsed.host, {
+        basePath: parsed.path || "/",
+        backend: options.s3Backend,
+      });
     case "ftp":
     case "ftps":
-      return new StorageSession(
-        new FtpClient({
-          host: parsed.host,
-          port: parsed.port ?? 21,
-          username: parsed.username ?? "anonymous",
-          password: parsed.password ?? "anonymous@",
-          tls: parsed.protocol === "ftps",
-          backend: options.ftpBackend,
-        }),
-        parsed.path === "" ? "/" : parsed.path,
-      );
+      return Storage.ftp(parsed.host, {
+        port: parsed.port,
+        username: parsed.username,
+        password: parsed.password,
+        tls: parsed.protocol === "ftps",
+        basePath: parsed.path || "/",
+        backend: options.ftpBackend,
+      });
     case "sftp":
-      return new StorageSession(
-        new SftpClient({
-          host: parsed.host,
-          port: parsed.port ?? 22,
-          username: parsed.username,
-          password: parsed.password,
-          knownHostsPath: options.sftpKnownHostsPath,
-          backend: options.sftpBackend,
-        }),
-        parsed.path === "" ? "/" : parsed.path,
-      );
+      return Storage.sftp(parsed.host, {
+        port: parsed.port,
+        username: parsed.username,
+        password: parsed.password,
+        knownHostsPath: options.sftpKnownHostsPath,
+        basePath: parsed.path || "/",
+        backend: options.sftpBackend,
+      });
     case "azure": {
       const { resourceName, basePath } = resourceAndBasePathFromUrl(
         parsed,
         "azure",
       );
-      return new StorageSession(
-        new AzureDataLakeClient({
-          accountUrl: accountUrlFromParsed(parsed),
-          filesystemName: resourceName,
-          backend: options.azureDataLakeBackend,
-        }),
+      return Storage.azure(accountUrlFromParsed(parsed), resourceName, {
         basePath,
-      );
+        backend: options.azureDataLakeBackend,
+      });
     }
     case "blob": {
       const { resourceName, basePath } = resourceAndBasePathFromUrl(
         parsed,
         "blob",
       );
-      return new StorageSession(
-        new AzureBlobClient({
-          accountUrl: accountUrlFromParsed(parsed),
-          containerName: resourceName,
-          backend: options.azureBlobBackend,
-        }),
+      return Storage.azureBlob(accountUrlFromParsed(parsed), resourceName, {
         basePath,
-      );
+        backend: options.azureBlobBackend,
+      });
     }
     default:
       throw new UnsupportedProtocolError(
@@ -500,7 +451,11 @@ export class Storage {
     return new StorageSession(new LocalClient(), path);
   }
 
+  // Bun splits these literal require() calls into lazily loaded chunks.
+  // This keeps connect() synchronous and avoids loading unused SDKs.
   static ftp(host: string, options: FtpStorageOptions = {}): StorageSession {
+    const { FtpClient } =
+      require("./clients/ftp.ts") as typeof import("./clients/ftp.ts");
     const name = options.name ?? host;
     return new StorageSession(
       new FtpClient({
@@ -519,6 +474,8 @@ export class Storage {
   }
 
   static sftp(host: string, options: SftpStorageOptions = {}): StorageSession {
+    const { SftpClient } =
+      require("./clients/sftp.ts") as typeof import("./clients/sftp.ts");
     const name = options.name ?? `SFTP:${host}`;
     return new StorageSession(
       new SftpClient({
@@ -542,6 +499,8 @@ export class Storage {
     bucketName: string,
     options: S3StorageOptions = {},
   ): StorageSession {
+    const { S3Client } =
+      require("./clients/s3.ts") as typeof import("./clients/s3.ts");
     const name = options.name ?? `S3:${bucketName}`;
     return new StorageSession(
       new S3Client({
@@ -563,6 +522,8 @@ export class Storage {
     filesystemName: string,
     options: AzureStorageOptions = {},
   ): StorageSession {
+    const { AzureDataLakeClient } =
+      require("./clients/azure_datalake.ts") as typeof import("./clients/azure_datalake.ts");
     const name = options.name ?? `Azure:${filesystemName}`;
     return new StorageSession(
       new AzureDataLakeClient({
@@ -583,6 +544,8 @@ export class Storage {
     containerName: string,
     options: AzureBlobStorageOptions = {},
   ): StorageSession {
+    const { AzureBlobClient } =
+      require("./clients/azure_blob.ts") as typeof import("./clients/azure_blob.ts");
     const name = options.name ?? `Blob:${containerName}`;
     return new StorageSession(
       new AzureBlobClient({
