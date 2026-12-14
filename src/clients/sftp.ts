@@ -61,14 +61,14 @@ function formatPath(path: string): string {
 }
 
 function normalizeSha256HostKeyFingerprint(fingerprint: string): string {
-  return fingerprint.trim().replace(/^SHA256:/i, "").replace(/=+$/u, "");
+  return fingerprint
+    .trim()
+    .replace(/^SHA256:/i, "")
+    .replace(/=+$/u, "");
 }
 
 function sha256HostKeyFingerprint(key: Buffer): string {
-  return createHash("sha256")
-    .update(key)
-    .digest("base64")
-    .replace(/=+$/u, "");
+  return createHash("sha256").update(key).digest("base64").replace(/=+$/u, "");
 }
 
 function knownHostPatterns(host: string, port: number): string[] {
