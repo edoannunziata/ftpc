@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildExecutable } from "../build.ts";
+import { nativeTargets, type NativeTarget } from "./npm/targets.ts";
 
 interface ProjectPackage {
   name: string;
@@ -18,105 +19,18 @@ interface ProjectPackage {
   bugs: { url: string };
 }
 
-interface NativeTarget {
-  packageName: string;
-  target: Bun.Build.CompileTarget;
-  os: "darwin" | "linux" | "win32";
-  cpu: "arm64" | "x64";
-  libc?: "glibc" | "musl";
-  executableName: "ftpc" | "ftpc.exe";
-}
-
-const nativeTargets: NativeTarget[] = [
-  {
-    packageName: "ftpc-darwin-arm64",
-    target: "bun-darwin-arm64",
-    os: "darwin",
-    cpu: "arm64",
-    executableName: "ftpc",
-  },
-  {
-    packageName: "ftpc-darwin-x64",
-    target: "bun-darwin-x64",
-    os: "darwin",
-    cpu: "x64",
-    executableName: "ftpc",
-  },
-  {
-    packageName: "ftpc-linux-arm64",
-    target: "bun-linux-arm64",
-    os: "linux",
-    cpu: "arm64",
-    libc: "glibc",
-    executableName: "ftpc",
-  },
-  {
-    packageName: "ftpc-linux-arm64-musl",
-    target: "bun-linux-arm64-musl",
-    os: "linux",
-    cpu: "arm64",
-    libc: "musl",
-    executableName: "ftpc",
-  },
-  {
-    packageName: "ftpc-linux-x64",
-    target: "bun-linux-x64-baseline",
-    os: "linux",
-    cpu: "x64",
-    libc: "glibc",
-    executableName: "ftpc",
-  },
-  {
-    packageName: "ftpc-linux-x64-musl",
-    target: "bun-linux-x64-musl",
-    os: "linux",
-    cpu: "x64",
-    libc: "musl",
-    executableName: "ftpc",
-  },
-  {
-    packageName: "ftpc-windows-arm64",
-    target: "bun-windows-arm64",
-    os: "win32",
-    cpu: "arm64",
-    executableName: "ftpc.exe",
-  },
-  {
-    packageName: "ftpc-windows-x64",
-    target: "bun-windows-x64-baseline",
-    os: "win32",
-    cpu: "x64",
-    executableName: "ftpc.exe",
-  },
-];
-
 function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
-}
-
-function run(command: string[]): void {
-  const result = Bun.spawnSync({
-    cmd: command,
-    stdin: "inherit",
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  if (result.exitCode !== 0) {
-    throw new Error(
-      `Command failed (${result.exitCode}): ${command.join(" ")}`,
-    );
-  }
 }
 
 const projectPackage = (await Bun.file(
   "package.json",
 ).json()) as ProjectPackage;
-const outputDir = resolve("dist/npm");
 
-rmSync(outputDir, { recursive: true, force: true });
-mkdirSync(outputDir, { recursive: true });
-
-for (const target of nativeTargets) {
+async function buildNativePackage(
+  outputDir: string,
+  target: NativeTarget,
+): Promise<void> {
   const packageDir = join(outputDir, target.packageName);
   const binDir = join(packageDir, "bin");
   const executablePath = join(binDir, target.executableName);
@@ -145,44 +59,56 @@ for (const target of nativeTargets) {
   copyFileSync("LICENSE", join(packageDir, "LICENSE"));
 }
 
-// Keep the output directory unscoped so the publishing workflow can treat the
-// launcher like the native packages even though its registry name is scoped.
-const launcherDir = join(outputDir, "ftpc");
-const launcherBinDir = join(launcherDir, "bin");
-const launcherPath = join(launcherBinDir, "ftpc.js");
-mkdirSync(launcherBinDir, { recursive: true });
-run([
-  "bun",
-  "build",
-  "--target=node",
-  "scripts/npm-launcher.ts",
-  "--outfile",
-  launcherPath,
-]);
-chmodSync(launcherPath, 0o755);
-copyFileSync("LICENSE", join(launcherDir, "LICENSE"));
-copyFileSync("README.md", join(launcherDir, "README.md"));
+export async function buildLauncherPackage(launcherDir: string): Promise<void> {
+  const launcherBinDir = join(launcherDir, "bin");
+  const launcherPath = join(launcherBinDir, "ftpc.js");
+  await Bun.build({
+    entrypoints: ["scripts/npm/ftpc.ts", "scripts/npm/install.ts"],
+    target: "node",
+    outdir: launcherBinDir,
+    splitting: true,
+  });
+  chmodSync(launcherPath, 0o755);
+  copyFileSync("LICENSE", join(launcherDir, "LICENSE"));
+  copyFileSync("README.md", join(launcherDir, "README.md"));
 
-writeJson(join(launcherDir, "package.json"), {
-  name: projectPackage.name,
-  version: projectPackage.version,
-  description: projectPackage.description,
-  type: "module",
-  license: projectPackage.license,
-  bin: { ftpc: "./bin/ftpc.js" },
-  files: ["bin"],
-  engines: { node: ">=18", npm: ">=9" },
-  optionalDependencies: Object.fromEntries(
-    nativeTargets.map((target) => [target.packageName, projectPackage.version]),
-  ),
-  repository: projectPackage.repository,
-  homepage: projectPackage.homepage,
-  bugs: projectPackage.bugs,
-  publishConfig: {
-    access: "public",
-    provenance: true,
-    registry: "https://registry.npmjs.org/",
-  },
-});
+  writeJson(join(launcherDir, "package.json"), {
+    name: projectPackage.name,
+    version: projectPackage.version,
+    description: projectPackage.description,
+    type: "module",
+    license: projectPackage.license,
+    bin: { ftpc: "./bin/ftpc.js" },
+    scripts: { postinstall: "node ./bin/install.js" },
+    files: ["bin"],
+    engines: { node: ">=18", npm: ">=9" },
+    optionalDependencies: Object.fromEntries(
+      nativeTargets.map((target) => [
+        target.packageName,
+        projectPackage.version,
+      ]),
+    ),
+    repository: projectPackage.repository,
+    homepage: projectPackage.homepage,
+    bugs: projectPackage.bugs,
+    publishConfig: {
+      access: "public",
+      provenance: true,
+      registry: "https://registry.npmjs.org/",
+    },
+  });
+}
 
-console.log(`Created ${nativeTargets.length + 1} npm packages in ${outputDir}`);
+if (import.meta.main) {
+  const outputDir = resolve("dist/npm");
+  rmSync(outputDir, { recursive: true, force: true });
+  mkdirSync(outputDir, { recursive: true });
+  for (const target of nativeTargets) {
+    await buildNativePackage(outputDir, target);
+  }
+  // The publish workflow uses an unscoped directory for the scoped launcher.
+  await buildLauncherPackage(join(outputDir, "ftpc"));
+  console.log(
+    `Created ${nativeTargets.length + 1} npm packages in ${outputDir}`,
+  );
+}

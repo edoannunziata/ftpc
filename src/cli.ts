@@ -15,7 +15,7 @@ import {
   type RemoteSelection,
 } from "./browser/selector_terminal.ts";
 
-const VERSION = "0.1.3";
+const VERSION = "0.1.4";
 const COMMANDS = new Set([
   "browse",
   "remotes",

@@ -6,23 +6,48 @@ Azure Data Lake Storage Gen2, and Azure Blob Storage.
 
 ## Quick Start
 
-Install the native `ftpc` command from npm:
+Choose one installer. The universal package selects the native executable for
+your operating system, CPU architecture, and Linux C library.
+
+**npm**
 
 ```bash
 npm install --global @edoannunziata/ftpc
-ftpc --help
 ```
 
-The installer selects a standalone executable for the current operating system,
-CPU architecture, and Linux C library. Bun is not required at runtime.
+**Bun**
 
-Install the latest standalone build without npm on Linux or macOS:
+```bash
+bun add --global --trust @edoannunziata/ftpc
+```
+
+**Deno on Linux and macOS**
+
+```bash
+deno install --global --allow-scripts=npm:@edoannunziata/ftpc npm:@edoannunziata/ftpc
+```
+
+Run `ftpc --help` to check the installation.
+
+On Linux and macOS, the install script links `ftpc` directly to the native
+executable. The Bun and Deno flags above allow that script to run. If npm or
+Bun skips it, the first invocation needs Node.js to create the link.
+Subsequent runs start the executable directly.
+
+On Windows, the universal package uses a JavaScript launcher to start
+`ftpc.exe`. The launcher also works on Linux and macOS when the package
+directory is read-only or symlinks are unavailable.
+
+### Standalone installers
+
+On Linux or macOS, the shell installer downloads the latest standalone build.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/edoannunziata/ftpc/master/install.sh | bash
 ```
 
-On Windows, run the PowerShell installer:
+On Windows, the PowerShell installer selects x64 or ARM64 and installs
+`ftpc.exe` directly, without a JavaScript launcher.
 
 ```powershell
 irm https://raw.githubusercontent.com/edoannunziata/ftpc/master/install.ps1 | iex
@@ -52,7 +77,7 @@ $env:FTPC_INSTALL_DIR = "$HOME\bin"
 irm https://raw.githubusercontent.com/edoannunziata/ftpc/ftpc-<commit-sha>/install.ps1 | iex
 ```
 
-Build from source:
+### Build from source
 
 ```bash
 bun install
